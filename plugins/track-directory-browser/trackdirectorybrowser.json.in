@@ -1,0 +1,9 @@
+{
+    "Name": "Track Directory Browser",
+    "Version": "@PROJECT_VERSION@",
+    "Author": "DonutIV",
+    "License": "GPL-3.0-or-later",
+    "Category": "Library",
+    "Description": "Browse folders, sort by track number, and play from the selected song.",
+    "Url": "https://github.com/DonutIV/fooyin"
+}
