@@ -23,7 +23,10 @@
 #include <gui/brushsource.h>
 
 #include <QColor>
+#include <QDateTime>
+#include <QFileSystemModel>
 #include <QFont>
+#include <QHash>
 #include <QSortFilterProxyModel>
 #include <QString>
 
@@ -32,8 +35,23 @@
 
 class QAbstractFileIconProvider;
 class QDir;
+class QUrl;
 
 namespace Fooyin {
+class AudioLoader;
+
+class DirFileModel : public QFileSystemModel
+{
+public:
+    static constexpr int TrackNumberColumn{4};
+
+    using QFileSystemModel::QFileSystemModel;
+
+    [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QModelIndex sibling(int row, int column, const QModelIndex& index) const override;
+};
+
 struct DirNode
 {
     QPersistentModelIndex sourceIndex;
@@ -53,7 +71,7 @@ public:
         IsPlaying = Qt::UserRole + 1000,
     };
 
-    explicit DirProxyModel(bool flat, QObject* parent = nullptr);
+    explicit DirProxyModel(bool flat, const AudioLoader* audioLoader, QObject* parent = nullptr);
 
     void reset(const QModelIndex& root);
     void resetPalette();
@@ -73,6 +91,7 @@ public:
     [[nodiscard]] QModelIndex mapFromSource(const QModelIndex& index) const override;
     [[nodiscard]] QModelIndex mapToSource(const QModelIndex& index) const override;
     void sort(int column, Qt::SortOrder order) override;
+    void sortFilesForPlayback(QList<QUrl>& files) const;
 
     [[nodiscard]] bool canGoUp() const;
 
@@ -85,8 +104,18 @@ public:
 
 protected:
     [[nodiscard]] bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
+    [[nodiscard]] bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
 private:
+    struct TrackNumber
+    {
+        QDateTime modified;
+        qint64 size;
+        int value;
+    };
+
+    [[nodiscard]] int trackNumber(const QFileInfo& file) const;
+    [[nodiscard]] bool trackNumberLess(const QFileInfo& left, const QFileInfo& right) const;
     [[nodiscard]] Qt::Alignment columnAlignment(int column) const;
     [[nodiscard]] bool matchesSearch(const QModelIndex& sourceIndex) const;
     void populate();
@@ -94,7 +123,11 @@ private:
     void sourceRowsRemoved(const QModelIndex& parent, int first, int last);
 
     QAbstractFileIconProvider* m_iconProvider;
+    const AudioLoader* m_audioLoader;
     bool m_flat;
+    int m_sortColumn{0};
+    Qt::SortOrder m_sortOrder{Qt::AscendingOrder};
+    mutable QHash<QString, TrackNumber> m_trackNumbers;
     QString m_rootPath;
     QString m_goUpPath;
 
@@ -108,6 +141,6 @@ private:
     bool m_showIcons;
     std::optional<BrushSource> m_playingBrush;
     std::optional<QFont> m_playingFont;
-    std::array<Qt::Alignment, 4> m_columnAlignments;
+    std::array<Qt::Alignment, 5> m_columnAlignments;
 };
 } // namespace Fooyin
