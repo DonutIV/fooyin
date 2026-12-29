@@ -19,8 +19,6 @@
 
 #include "dirproxymodel.h"
 
-#include <core/engine/audioloader.h>
-#include <core/track.h>
 #include <gui/guiconstants.h>
 #include <gui/guiutils.h>
 #include <gui/iconloader.h>
@@ -32,41 +30,17 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QIcon>
-#include <QUrl>
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
 
 namespace Fooyin {
-int DirFileModel::columnCount(const QModelIndex& parent) const
-{
-    return QFileSystemModel::columnCount(parent) + 1;
-}
-
-QModelIndex DirFileModel::index(int row, int column, const QModelIndex& parent) const
-{
-    if(column == TrackNumberColumn) {
-        const QModelIndex name = QFileSystemModel::index(row, 0, parent);
-        return name.isValid() ? createIndex(row, column, name.internalPointer()) : QModelIndex{};
-    }
-    return QFileSystemModel::index(row, column, parent);
-}
-
-QModelIndex DirFileModel::sibling(int row, int column, const QModelIndex& index) const
-{
-    if(column == TrackNumberColumn && index.isValid()) {
-        return this->index(row, column, index.parent());
-    }
-    return QFileSystemModel::sibling(row, column, index);
-}
-
-DirProxyModel::DirProxyModel(bool flat, const AudioLoader* audioLoader, QObject* parent)
+DirProxyModel::DirProxyModel(bool flat, QObject* parent)
     : QSortFilterProxyModel{parent}
-    , m_audioLoader{audioLoader}
     , m_flat{flat}
     , m_playingState{Player::PlayState::Stopped}
     , m_showIcons{true}
-    , m_columnAlignments{Qt::AlignLeft, Qt::AlignRight, Qt::AlignLeft, Qt::AlignLeft, Qt::AlignRight}
+    , m_columnAlignments{Qt::AlignLeft, Qt::AlignRight, Qt::AlignLeft, Qt::AlignLeft}
 {
     setRecursiveFilteringEnabled(true);
 }
@@ -146,10 +120,6 @@ QVariant DirProxyModel::headerData(int section, Qt::Orientation orientation, int
         return columnAlignment(section).toInt();
     }
 
-    if(orientation == Qt::Horizontal && section == DirFileModel::TrackNumberColumn && role == Qt::DisplayRole) {
-        return tr("Track #");
-    }
-
     return sourceModel()->headerData(section, orientation, role);
 }
 
@@ -180,9 +150,7 @@ QVariant DirProxyModel::data(const QModelIndex& proxyIndex, int role) const
         role = Qt::DisplayRole;
     }
 
-    const bool trackColumn = proxyIndex.column() == DirFileModel::TrackNumberColumn;
-    const QModelIndex sourceIndex = mapToSource(trackColumn ? proxyIndex.siblingAtColumn(0) : proxyIndex);
-    const QString sourcePath = sourceIndex.data(QFileSystemModel::FilePathRole).toString();
+    QString sourcePath;
 
     if(m_flat) {
         if(canGoUp() && proxyIndex.row() == 0 && proxyIndex.column() == 0) {
@@ -199,6 +167,10 @@ QVariant DirProxyModel::data(const QModelIndex& proxyIndex, int role) const
                 return m_iconProvider->icon(QAbstractFileIconProvider::IconType::Folder);
             }
         }
+        sourcePath = sourceModel()->data(mapToSource(proxyIndex), QFileSystemModel::FilePathRole).toString();
+    }
+    else {
+        sourcePath = QSortFilterProxyModel::data(proxyIndex, QFileSystemModel::FilePathRole).toString();
     }
 
     if(role == Qt::TextAlignmentRole) {
@@ -232,15 +204,11 @@ QVariant DirProxyModel::data(const QModelIndex& proxyIndex, int role) const
         }
     }
 
-    if(trackColumn) {
-        if(role == Qt::DisplayRole && !sourcePath.isEmpty()) {
-            const int number = trackNumber(QFileInfo{sourcePath});
-            return number > 0 ? QVariant{number} : QVariant{};
-        }
-        return role == Qt::DecorationRole ? QVariant{} : sourceIndex.data(role);
+    if(m_flat) {
+        return sourceModel()->data(mapToSource(proxyIndex), role);
     }
 
-    return sourceIndex.data(role);
+    return QSortFilterProxyModel::data(proxyIndex, role);
 }
 
 Qt::Alignment DirProxyModel::columnAlignment(int column) const
@@ -358,88 +326,7 @@ QModelIndex DirProxyModel::mapToSource(const QModelIndex& index) const
 
 void DirProxyModel::sort(int column, Qt::SortOrder order)
 {
-    const bool wasTrackSort = m_sortColumn == DirFileModel::TrackNumberColumn;
-    const bool changed = column != m_sortColumn || order != m_sortOrder;
-    m_sortColumn = column;
-    m_sortOrder = order;
-
-    if(column == DirFileModel::TrackNumberColumn) {
-        if(m_flat) {
-            if(changed) {
-                reset(m_sourceRoot);
-            }
-        }
-        else {
-            QSortFilterProxyModel::sort(column, order);
-        }
-        return;
-    }
-
-    if(!m_flat) {
-        QSortFilterProxyModel::sort(-1);
-    }
     sourceModel()->sort(column, order);
-    if(m_flat && wasTrackSort) {
-        reset(m_sourceRoot);
-    }
-}
-
-void DirProxyModel::sortFilesForPlayback(QList<QUrl>& files) const
-{
-    if(m_sortColumn == DirFileModel::TrackNumberColumn) {
-        std::ranges::stable_sort(files, [this](const QUrl& left, const QUrl& right) {
-            return trackNumberLess(QFileInfo{left.toLocalFile()}, QFileInfo{right.toLocalFile()});
-        });
-    }
-}
-
-int DirProxyModel::trackNumber(const QFileInfo& file) const
-{
-    if(!file.isFile()) {
-        return 0;
-    }
-
-    const QString path = file.absoluteFilePath();
-    const QDateTime modified = file.lastModified();
-    const qint64 size = file.size();
-    const auto cached = m_trackNumbers.constFind(path);
-    if(cached != m_trackNumbers.cend() && cached->modified == modified && cached->size == size) {
-        return cached->value;
-    }
-
-    Track track{path};
-    const int number = m_audioLoader->readTrackMetadata(track) ? track.trackNumber().toInt() : 0;
-    m_trackNumbers.insert(path, {modified, size, number});
-    return number;
-}
-
-bool DirProxyModel::trackNumberLess(const QFileInfo& left, const QFileInfo& right) const
-{
-    if(left.isDir() != right.isDir()) {
-        return left.isDir();
-    }
-
-    const int leftNumber = trackNumber(left);
-    const int rightNumber = trackNumber(right);
-    if(leftNumber != rightNumber) {
-        if(leftNumber <= 0 || rightNumber <= 0) {
-            return leftNumber > 0;
-        }
-        return m_sortOrder == Qt::AscendingOrder ? leftNumber < rightNumber : leftNumber > rightNumber;
-    }
-    const int nameOrder = QString::compare(left.fileName(), right.fileName(), Qt::CaseInsensitive);
-    return nameOrder == 0 ? left.fileName() < right.fileName() : nameOrder < 0;
-}
-
-bool DirProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const
-{
-    if(m_sortColumn != DirFileModel::TrackNumberColumn) {
-        return QSortFilterProxyModel::lessThan(left, right);
-    }
-    const QFileInfo leftFile{left.siblingAtColumn(0).data(QFileSystemModel::FilePathRole).toString()};
-    const QFileInfo rightFile{right.siblingAtColumn(0).data(QFileSystemModel::FilePathRole).toString()};
-    return m_sortOrder == Qt::AscendingOrder ? trackNumberLess(leftFile, rightFile)
-                                             : trackNumberLess(rightFile, leftFile);
 }
 
 bool DirProxyModel::canGoUp() const
@@ -449,14 +336,7 @@ bool DirProxyModel::canGoUp() const
 
 void DirProxyModel::setFlat(bool isFlat)
 {
-    if(isFlat && !m_flat) {
-        QSortFilterProxyModel::sort(-1);
-    }
     m_flat = isFlat;
-
-    if(!m_flat && m_sortColumn == DirFileModel::TrackNumberColumn) {
-        QSortFilterProxyModel::sort(m_sortColumn, m_sortOrder);
-    }
 
     if(auto* fileModel = qobject_cast<QFileSystemModel*>(sourceModel())) {
         reset(fileModel->index(fileModel->rootPath()));
@@ -555,14 +435,6 @@ void DirProxyModel::populate()
             m_nodes.emplace_back(std::make_unique<DirNode>(sourceIndex));
         }
     }
-
-    if(m_sortColumn == DirFileModel::TrackNumberColumn) {
-        const auto first = m_nodes.begin() + (canGoUp() ? 1 : 0);
-        std::stable_sort(first, m_nodes.end(), [this](const auto& left, const auto& right) {
-            return trackNumberLess(QFileInfo{left->sourceIndex.data(QFileSystemModel::FilePathRole).toString()},
-                                   QFileInfo{right->sourceIndex.data(QFileSystemModel::FilePathRole).toString()});
-        });
-    }
 }
 
 int DirProxyModel::nodeCount() const
@@ -572,7 +444,7 @@ int DirProxyModel::nodeCount() const
 
 void DirProxyModel::sourceRowsRemoved(const QModelIndex& parent, int first, int last)
 {
-    if(m_flat && (!m_searchText.isEmpty() || m_sortColumn == DirFileModel::TrackNumberColumn)) {
+    if(!m_searchText.isEmpty()) {
         reset(m_sourceRoot);
         return;
     }

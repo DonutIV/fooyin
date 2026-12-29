@@ -1240,7 +1240,7 @@ void Widgets::refreshCoverWidgets()
 FyWidget* Widgets::createDirBrowser()
 {
     auto* browser
-        = new DirBrowser(m_core->audioLoader().get(), m_gui->actionManager(), m_playlistInteractor,
+        = new DirBrowser(m_core->audioLoader()->supportedFileExtensions(), m_gui->actionManager(), m_playlistInteractor,
                          m_gui->trackSelection(), m_coverRepository, m_settings, m_window);
 
     browser->playstateChanged(m_core->playerController()->playState());

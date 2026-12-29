@@ -28,7 +28,6 @@
 #include "playlist/playlistcontroller.h"
 
 #include <core/coresettings.h>
-#include <core/engine/audioloader.h>
 #include <core/player/playercontroller.h>
 #include <core/playlist/playlist.h>
 #include <core/playlist/playlisthandler.h>
@@ -182,11 +181,11 @@ private:
 } // namespace
 
 namespace Fooyin {
-DirBrowser::DirBrowser(const AudioLoader* audioLoader, ActionManager* actionManager,
+DirBrowser::DirBrowser(const QStringList& supportedExtensions, ActionManager* actionManager,
                        PlaylistInteractor* playlistInteractor, TrackSelectionController* selection,
                        CoverRepository* coverRepository, SettingsManager* settings, QWidget* parent)
     : FyWidget{parent}
-    , m_supportedExtensions{Utils::extensionsToWildcards(audioLoader->supportedFileExtensions())}
+    , m_supportedExtensions{Utils::extensionsToWildcards(supportedExtensions)}
     , m_actionManager{actionManager}
     , m_playlistInteractor{playlistInteractor}
     , m_playlistHandler{m_playlistInteractor->handler()}
@@ -197,8 +196,8 @@ DirBrowser::DirBrowser(const AudioLoader* audioLoader, ActionManager* actionMana
     , m_setup{false}
     , m_mode{Mode::List}
     , m_dirTree{new DirTree(this)}
-    , m_model{new DirFileModel(this)}
-    , m_proxyModel{new DirProxyModel(true, audioLoader, this)}
+    , m_model{new QFileSystemModel(this)}
+    , m_proxyModel{new DirProxyModel(true, this)}
     , m_backgroundSource{new BackgroundImageSource(new CoverProvider(coverRepository, this),
                                                    m_playlistInteractor->playerController(), selection, this)}
     , m_defaultFilters{QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot}
@@ -906,7 +905,6 @@ void DirBrowser::handleAction(TrackAction action, bool onlySelection)
         return;
     }
 
-    const bool singleSelection = selected.size() == 1;
     QString firstPath;
 
     if(action == TrackAction::Play && !onlySelection) {
@@ -918,7 +916,7 @@ void DirBrowser::handleAction(TrackAction action, bool onlySelection)
         }
     }
 
-    if(singleSelection) {
+    if(selected.size() == 1) {
         const QModelIndex index = selected.front();
         if(index.isValid()) {
             const QFileInfo filePath{index.data(QFileSystemModel::FilePathRole).toString()};
@@ -959,9 +957,6 @@ void DirBrowser::handleAction(TrackAction action, bool onlySelection)
     }
 
     if(action == TrackAction::Play) {
-        if(!onlySelection && singleSelection) {
-            m_proxyModel->sortFilesForPlayback(files);
-        }
         handlePlayAction(files, firstPath, onlySelection);
         return;
     }

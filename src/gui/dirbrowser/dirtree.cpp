@@ -18,16 +18,13 @@
  */
 
 #include "dirtree.h"
-#include "dirproxymodel.h"
 
 #include <gui/contextmenuutils.h>
 #include <gui/widgets/autoheaderview.h>
 #include <gui/widgets/widgetbackground.h>
 
 #include <QAction>
-#include <QDataStream>
 #include <QHeaderView>
-#include <QIODevice>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -97,7 +94,6 @@ void DirTree::initialiseHeader()
     static constexpr int SizeColumn{1};
     static constexpr int TypeColumn{2};
     static constexpr int ModifiedColumn{3};
-    static constexpr int TrackColumn = DirFileModel::TrackNumberColumn;
 
     // Initialise proportional widths
     m_header->setStretchEnabled(true);
@@ -106,9 +102,8 @@ void DirTree::initialiseHeader()
     m_header->setHeaderSectionHidden(SizeColumn, false);
     m_header->setHeaderSectionHidden(ModifiedColumn, false);
     m_header->setHeaderSectionHidden(TypeColumn, true);
-    m_header->setHeaderSectionHidden(TrackColumn, false);
     m_header->setHeaderSectionWidths(
-        {{NameColumn, 0.40}, {SizeColumn, 0.11}, {TypeColumn, 0.17}, {ModifiedColumn, 0.21}, {TrackColumn, 0.11}});
+        {{NameColumn, 0.45}, {SizeColumn, 0.12}, {TypeColumn, 0.18}, {ModifiedColumn, 0.25}});
 
     setSortingEnabled(true);
     sortByColumn(NameColumn, Qt::AscendingOrder);
@@ -146,35 +141,6 @@ void DirTree::restoreHeaderState(const QByteArray& state)
 {
     // Restored layout state supersedes state captured for a model reset
     m_pendingHeaderState.clear();
-    // Preserve existing column positions and widths when opening a four-column layout.
-    QDataStream input{state};
-    input.setVersion(QDataStream::Qt_6_0);
-    QList<int> pixelWidths;
-    input >> pixelWidths;
-    if(pixelWidths.size() == DirFileModel::TrackNumberColumn) {
-        QList<int> logicalIndexes;
-        QList<double> relativeWidths;
-        bool stretch{false};
-        int order{0};
-        int sortColumn{0};
-        input >> logicalIndexes >> relativeWidths >> stretch >> order >> sortColumn;
-        if(input.status() == QDataStream::Ok && logicalIndexes.size() == pixelWidths.size()) {
-            relativeWidths.resize(pixelWidths.size());
-            for(double& width : relativeWidths) {
-                width *= 0.89;
-            }
-            pixelWidths.append(65);
-            logicalIndexes.append(DirFileModel::TrackNumberColumn);
-            relativeWidths.append(0.11);
-
-            QByteArray upgraded;
-            QDataStream output{&upgraded, QIODevice::WriteOnly};
-            output.setVersion(QDataStream::Qt_6_0);
-            output << pixelWidths << logicalIndexes << relativeWidths << stretch << order << sortColumn;
-            m_header->restoreHeaderState(upgraded, m_restoreSort);
-            return;
-        }
-    }
     m_header->restoreHeaderState(state, m_restoreSort);
 }
 

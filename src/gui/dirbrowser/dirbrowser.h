@@ -48,7 +48,6 @@ class QVBoxLayout;
 
 namespace Fooyin {
 class ActionManager;
-class AudioLoader;
 class BackgroundImageSource;
 class CoverRepository;
 class DirProxyModel;
@@ -79,7 +78,7 @@ public:
         Bottom,
     };
 
-    DirBrowser(const AudioLoader* audioLoader, ActionManager* actionManager,
+    DirBrowser(const QStringList& supportedExtensions, ActionManager* actionManager,
                PlaylistInteractor* playlistInteractor, TrackSelectionController* selection,
                CoverRepository* coverRepository, SettingsManager* settings, QWidget* parent = nullptr);
     ~DirBrowser() override;
